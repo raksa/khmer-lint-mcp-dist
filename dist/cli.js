@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { i as KHMER_LINT_MCP_VERSION, n as runStdioServer, o as createLazyLinter, r as createKhmerLintMcpServer, s as CustomWords, t as runHttpServer } from "./chunks/transports-KxWGCYAm.js";
+import { i as KHMER_LINT_MCP_VERSION, n as runStdioServer, o as createLazyLinter, r as createKhmerLintMcpServer, s as CustomWords, t as runHttpServer } from "./chunks/transports-BqdkJZqO.js";
 import path from "node:path";
 import { format } from "node:util";
 //#region src/mcp-common/console.ts

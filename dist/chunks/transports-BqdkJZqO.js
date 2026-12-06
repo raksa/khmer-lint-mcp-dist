@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { fileURLToPath } from "node:url";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { appendFile, lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
-import { KHMER_BASE_LETTER_RE, KHMER_KEY_LAYOUTS, KHMER_LINT_DEFAULT_RULES, KHMER_LINT_RULES, US_QWERTY_LAYOUT, ZERO_WIDTH_SPACE, applyKhmerLintFixes, collapseZeroWidthRuns, convertKhmerToQwerty, convertQwertyToKhmer, findKhmerWords, findZeroWidthRuns, getNidaKeystrokes, lintKhmerText, normalizeKhmerWord, removeZeroWidthCharacters, toArabicDigits, toKhmerDigits } from "khmer-lint";
+import { KHMER_BASE_LETTER_RE, KHMER_KEY_LAYOUTS, KHMER_LINT_DEFAULT_RULES, KHMER_LINT_RULES, US_QWERTY_LAYOUT, ZERO_WIDTH_SPACE, applyKhmerLintFixes, collapseZeroWidthRuns, convertKhmerToQwerty, convertQwertyToKhmer, findKhmerWords, findMisspelledKhmerWords, findZeroWidthRuns, getNidaKeystrokes, lintKhmerText, normalizeKhmerWord, removeZeroWidthCharacters, toArabicDigits, toKhmerDigits } from "khmer-lint";
 import { createKhmerLinter } from "khmer-lint/node";
 import { z } from "zod";
 import { createServer } from "node:http";
@@ -893,7 +893,7 @@ var editOutputShape = {
 //#region src/khmer-lint-mcp/tools/lint.ts
 /** What fix_khmer applies unless told otherwise: the one fix that is always safe. */
 var DEFAULT_FIX_RULES = ["repeated-zero-width"];
-var RULES_HELP = "Rules: 'spelling' — runs neither the Khmer dictionary nor the custom dictionary knows (a run of dictionary words written without breaks is fine; unknownParts names the part of a longer run that is not); 'repeated-zero-width' — two or more zero-width characters in a row; 'word-separator' (opt-in) — a visible space between Khmer letters, for text that marks every word break with a zero-width space (U+200B): Khmer prose puts visible spaces between phrases, so leave it off there.";
+var RULES_HELP = "Rules: 'spelling' — runs neither the Khmer dictionary nor the custom dictionary knows (a run of dictionary words written without breaks is fine; unknownParts names the part of a longer run that is not; runs linked by a hyphen, ហា-លេ-លូ-យ៉ា or a word broken with a hyphen at the end of a line, are read both ways — a run that is unknown on its own is fine when the linked runs read as one word, ហាលេលូយ៉ា, are known); 'repeated-zero-width' — two or more zero-width characters in a row; 'word-separator' (opt-in) — a visible space between Khmer letters, for text that marks every word break with a zero-width space (U+200B): Khmer prose puts visible spaces between phrases, so leave it off there.";
 function summarizeCounts(counts) {
 	const parts = [
 		counts.spelling && `${counts.spelling} possible misspelling(s)`,
@@ -1080,7 +1080,7 @@ function registerSpellingTools(context) {
 	const { server, files, customWords } = context;
 	server.registerTool("check_khmer_words", {
 		title: "Check Khmer words",
-		description: "Spellcheck single words against the Khmer dictionary and the custom dictionary. A run of dictionary words written without breaks counts as correct. Words with no Khmer letter are not checked (reported correct, khmer: false).",
+		description: "Spellcheck single words against the Khmer dictionary and the custom dictionary. A run of dictionary words written without breaks counts as correct, and so does a hyphenated word (ហា-លេ-លូ-យ៉ា) when the Khmer dictionary accepts each of its parts or the parts read as one word (ហាលេលូយ៉ា). Words with no Khmer letter are not checked (reported correct, khmer: false).",
 		inputSchema: { words: wordList },
 		outputSchema: {
 			results: z.array(z.object({
@@ -1392,7 +1392,7 @@ function registerTextTools(context) {
 	}));
 	server.registerTool("list_khmer_words", {
 		title: "List Khmer words",
-		description: "The distinct runs of Khmer in a text with how often each occurs and where it first appears — a run is Khmer letters between spaces, punctuation or word breaks, so unspaced text gives long runs (segment_khmer splits them). With checkSpelling, each says whether it is spelled correctly.",
+		description: "The distinct runs of Khmer in a text with how often each occurs and where it first appears — a run is Khmer letters between spaces, punctuation or word breaks, so unspaced text gives long runs (segment_khmer splits them). With checkSpelling, each says whether it is spelled correctly: false when lint_khmer would flag at least one of its occurrences, so a run the dictionary does not know still counts as correct where a hyphen links it into a word that is (លេ in ហា-លេ-លូ-យ៉ា).",
 		inputSchema: {
 			...textSourceShape,
 			checkSpelling: z.boolean().optional().describe("Default false."),
@@ -1438,10 +1438,12 @@ function registerTextTools(context) {
 		if (checkSpelling && listed.length) {
 			const linter = await context.getLinter();
 			const custom = new Set(await context.customWords.list());
-			const checked = await linter.engine.checkWords(listed.map(({ word }) => word).filter((word) => !custom.has(word)));
+			const listedWords = new Set(listed.map(({ word }) => word));
+			const flagged = await findMisspelledKhmerWords(occurrences.filter(({ word }) => listedWords.has(word)), (asked) => linter.engine.checkWords(asked.filter((word) => !custom.has(word))));
+			const misspelled = new Set(flagged.map(({ word }) => word));
 			words = listed.map((entry) => ({
 				...entry,
-				correct: custom.has(entry.word) || checked[entry.word] !== false
+				correct: !misspelled.has(entry.word)
 			}));
 		}
 		return structuredResult({
@@ -1456,7 +1458,7 @@ function registerTextTools(context) {
 //#endregion
 //#region src/khmer-lint-mcp/version.ts
 /** The `khmer-lint-mcp` package version, reported as the server version. */
-var KHMER_LINT_MCP_VERSION = "0.1.3";
+var KHMER_LINT_MCP_VERSION = "0.1.4";
 //#endregion
 //#region src/khmer-lint-mcp/server.ts
 /**
@@ -1593,4 +1595,4 @@ async function runHttpServer(createServer$1, { port = 3333, host = "127.0.0.1", 
 //#endregion
 export { KHMER_LINT_MCP_INSTRUCTIONS as a, KHMER_LINT_MCP_VERSION as i, runStdioServer as n, createLazyLinter as o, createKhmerLintMcpServer as r, CustomWords as s, runHttpServer as t };
 
-//# sourceMappingURL=transports-KxWGCYAm.js.map
+//# sourceMappingURL=transports-BqdkJZqO.js.map

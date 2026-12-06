@@ -1,6 +1,6 @@
 {
   "name": "khmer-lint-mcp",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "MCP server for Khmer text: spellcheck that understands unspaced Khmer, word segmentation, lint and fixes for word breaks and zero-width characters, NiDA keyboard conversions — from any MCP client.",
   "license": "MIT",
   "author": "raksa <eng.raksa@gmail.com>",

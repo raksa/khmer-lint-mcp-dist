@@ -148,11 +148,34 @@ why, for example a file outside the roots or dictionaries that won't load.
   visible space separates phrases. On the NiDA keyboard, Space types the
   zero-width space and Shift+Space a visible one.
 - **Runs.** Spelling is checked per *run*: the Khmer letters between spaces,
-  punctuation and zero-width breaks.
-- **Unspaced words.** A run of dictionary words written together is correct.
-  A misspelled run gets the dictionary's suggestions, which may be empty. When
-  it is several words long, `unknownParts` names the part the dictionary
-  doesn't know.
+  zero-width breaks, digits and symbols. Every symbol, `.` included, ends a
+  run like a space and is left out of it: `ច្រៀង.` is checked as `ច្រៀង`,
+  and `គ.ស.` as `គ` and `ស`.
+- **Unspaced words.** A run of dictionary words written together is correct,
+  and so is a dictionary word repeated with `ៗ`. A misspelled run gets the
+  dictionary's suggestions, which may be empty. When it is several words
+  long, `unknownParts` names the part the dictionary doesn't know, together
+  with the words of one or two characters next to it. One of the most
+  frequent words right after the part is left out of it (`ពញ្ជាក់ថា` →
+  `ពញ្ជាក់`). A letter written twice stays with the letter it repeats
+  (`លោកសស្រី` → `សស្រី`, `ខ្ញុំមាននផ្ទះ` → `មានន`).
+- **Hyphenated words.** A hyphen links the pieces of one written word: a word
+  spread over its notes in a song (`ហា-លេ-លូ-យ៉ា`), or a word broken at the
+  end of a line. Runs linked this way are read both ways. Each run is checked
+  on its own; a run the dictionary doesn't know is then checked as part of
+  the whole word — the linked runs read together, hyphens and line breaks
+  left out (`ហាលេលូយ៉ា`) — and is not flagged when the dictionary or the
+  custom dictionary knows that word. When neither reading holds, the runs
+  unknown on their own are flagged. A link is one hyphen directly between two
+  runs, or a hyphen that ends a line (spaces after it allowed) when the next
+  line with text opens with a Khmer run, indented or not. `ក--ខ`, `ក - ខ`
+  and `ក- ខ` on one line are not links.
+- **One-consonant words.** In a run, a consonant alone (`ស`, `ក`) is read as
+  a word only between words of three or more characters, or shorter ones
+  among the most frequent (`ត` + `មក`), an end of the run counting as one,
+  and never where the letter is written twice in a row. Elsewhere the run is
+  flagged: a word break beside the consonant settles it, a "correction" does
+  not.
 - **Names and new words** belong in the custom dictionary. They aren't
   mistakes.
 
@@ -199,7 +222,7 @@ listed with an `error`.
 
 | Rule | Default | Flags | Fix |
 | --- | --- | --- | --- |
-| `spelling` | on | A run that neither the Khmer dictionary nor the custom dictionary knows. | The top suggestion. |
+| `spelling` | on | A run that neither the Khmer dictionary nor the custom dictionary knows — unless hyphens link it into a word that one of them knows (see *Hyphenated words*). | The top suggestion. |
 | `repeated-zero-width` | on | Two or more zero-width characters (ZWSP, ZWNJ, ZWJ) in a row. | The first of them. |
 | `word-separator` | off | Whitespace, ZWNJ included, between two Khmer letters. Use it only for text that marks every word break with ZWSP, such as lyrics typed on NiDA: Khmer prose puts visible spaces between phrases. | A ZWSP. |
 
@@ -207,8 +230,8 @@ listed with an `error`.
 
 | Tool | |
 | --- | --- |
-| `check_khmer_words` | Checks 1–500 words. Each gets `correct`, `khmer` (false for a word with no Khmer letter, which always passes) and `custom` (accepted through the custom dictionary). |
-| `suggest_khmer` | One word or run. Returns `correct`, `parts` (the run split at its dictionary words, each `known` or not) and `suggestions` (`limit`, default 5; none when correct). |
+| `check_khmer_words` | Checks 1–500 words. Each gets `correct`, `khmer` (false for a word with no Khmer letter, which always passes) and `custom` (accepted through the custom dictionary). A hyphenated word given whole (`ហា-លេ-លូ-យ៉ា`) is `correct` when the Khmer dictionary accepts each of its parts, or the parts read as one word (`ហាលេលូយ៉ា`); the custom dictionary counts for it only as the exact string given. `lint_khmer` reads custom words into both readings. |
+| `suggest_khmer` | One word or run. Returns `correct`, `parts` (the run split at its dictionary words, each `known` or not) and `suggestions` (`limit`, default 5; none when correct). Suggestions come best first. Each is the whole run with its misspelled words corrected and the rest as typed. Spellings often written for each other (`ម្`/`ំ`, `ន`/`ណ`, `ិ`/`ី` …) come first, then the words one edit away, the more frequent first. |
 | `segment_khmer` | An edit tool. It inserts ZWSP word breaks: each run is split at the dictionary words it contains. An unknown stretch stays one piece, and a single-word run is left alone. `preview` shows the breaks as `visibleSeparator` (default `·`); `breaksAdded` counts them. |
 
 ### Custom dictionary
@@ -236,7 +259,7 @@ over the file when it is read again.
 | `show_invisible_characters` | Counts ZWSP, ZWNJ, ZWJ and no-break spaces, and locates each zero-width run (at most 500, with `characters` naming each one). Returns a `preview` with them visible: ZWSP `·`, ZWNJ `⟨ZWNJ⟩`, ZWJ `⟨ZWJ⟩`, no-break space `⍽`. Pass `includePreview: false` to omit it. |
 | `remove_zero_width` | An edit tool. `mode: collapse` (default) turns each run into its first character. `mode: remove` deletes every ZWSP/ZWNJ/ZWJ; that removes the word breaks too and can change how letters join. Returns `removed`. |
 | `convert_digits` | An edit tool. `to: khmer` (០–៩) or `to: western` (0–9). Only digits change. `to: khmer` leaves the digits of non-Khmer text alone: a number whose nearest letter on its line, before or after, is Latin or another non-Khmer letter (`Bm7`, `Verse 1`, `Time: 4/4`, `70bpm`, `Psalm 23`) keeps its Western digits, so markup such as an Open Lyric song's chords, section names and Config survives. A number with only Khmer, or no letters, around it converts. Pass `all: true` to convert every digit. Returns `converted`, and for `to: khmer` `kept` — the Western digits left as they are. `to: western` converts every Khmer digit. |
-| `list_khmer_words` | The distinct Khmer runs, most frequent first, with `count` and first `line`/`column`. Pass `checkSpelling: true` to add `correct`. `limit` defaults to 1000. |
+| `list_khmer_words` | The distinct Khmer runs, most frequent first, with `count` and first `line`/`column`. Pass `checkSpelling: true` to add `correct`: `false` when `lint_khmer` would flag at least one occurrence of the run, so a run unknown on its own stays `true` while every occurrence sits in a hyphenated word that is known. `limit` defaults to 1000. |
 
 ### NiDA keyboard
 
